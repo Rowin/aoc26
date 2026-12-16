@@ -1,6 +1,7 @@
 import typing
 import enum
 
+
 class TraceEnum(enum.StrEnum):
     UP_DOWN = "|"
     LEFT_RIGHT = "-"
@@ -9,14 +10,36 @@ class TraceEnum(enum.StrEnum):
     UP_RIGHT = "L"
     UP_LEFT = "J"
 
-obstructions: set[tuple[int, int]] = set()
-damaged_traces: set[tuple[int, int]] = set()
-traces: dict[tuple[int, int], TraceEnum] = dict()
+
+class NeighborEnum(enum.IntFlag):
+    UP = enum.auto()
+    DOWN = enum.auto()
+    LEFT = enum.auto()
+    RIGHT = enum.auto()
+
+
+trace_price: dict[TraceEnum, int] = {
+    TraceEnum.UP_DOWN: 2,
+    TraceEnum.LEFT_RIGHT: 3,
+    TraceEnum.DOWN_RIGHT: 5,
+    TraceEnum.DOWN_LEFT: 7,
+    TraceEnum.UP_RIGHT: 11,
+    TraceEnum.UP_LEFT: 13,
+}
+
+
+def position_factor(position: complex) -> int:
+    return int(1 + position.real + 1_000 * position.imag)
+
+
+obstructions: set[complex] = set()
+damaged_traces: set[complex] = set()
+traces: dict[complex, TraceEnum] = dict()
 
 with open("input_09.txt", "r") as f:
     for row, line in enumerate(f.readlines()):
-        for column, node in enumerate(line):
-            coordinates = (row, column)
+        for column, node in enumerate(line.strip()):
+            coordinates = complex(row, column)
             if node == "#":
                 obstructions.add(coordinates)
             elif node == ".":
@@ -24,49 +47,103 @@ with open("input_09.txt", "r") as f:
             else:
                 traces[coordinates] = typing.cast(TraceEnum, node)
 
+map_traces: dict[NeighborEnum, TraceEnum] = {
+    NeighborEnum.UP | NeighborEnum.DOWN: TraceEnum.UP_DOWN,
+    NeighborEnum.UP | NeighborEnum.LEFT: TraceEnum.UP_LEFT,
+    NeighborEnum.UP | NeighborEnum.RIGHT: TraceEnum.UP_RIGHT,
+    NeighborEnum.DOWN | NeighborEnum.LEFT: TraceEnum.DOWN_LEFT,
+    NeighborEnum.DOWN | NeighborEnum.RIGHT: TraceEnum.DOWN_RIGHT,
+    NeighborEnum.LEFT | NeighborEnum.RIGHT: TraceEnum.LEFT_RIGHT,
+}
 
-def get_neighbor_coord(coordinates: tuple[int, int]):
-    x, y = coordinates
-    return ((x, y-1), (x, y+1), (x-1, y), (x+1, y))
-
-changes = 1
-traces_to_print: list[tuple[int, int]] = list()
-while changes != 0:
-    changes = 0
+done_changes: bool = True
+while done_changes:
+    done_changes = False
     for position in damaged_traces.copy():
-        available_neighbors: list[tuple[int, int]] = list()
-        row, column = position
+        forced_neighbors: NeighborEnum = 0
 
-        neighbor = (row, column+1)
-        valid_traces: set[TraceEnum] = set()
-        if neighbor in damaged_traces or (neighbor in traces and (traces[neighbor] in (TraceEnum.DOWN_LEFT, TraceEnum.UP_LEFT, TraceEnum.LEFT_RIGHT))):
-            valid_traces.intersection(TraceEnum.DOWN_RIGHT, TraceEnum.LEFT_RIGHT, TraceEnum.UP_RIGHT)
-            available_neighbors.append(neighbor)
+        neighbor = position + 1j
+        if neighbor in traces and (
+            traces[neighbor]
+            in (TraceEnum.DOWN_LEFT, TraceEnum.UP_LEFT, TraceEnum.LEFT_RIGHT)
+        ):
+            # "RIGHT"
+            forced_neighbors |= NeighborEnum.RIGHT
 
-        neighbor = (row, column-1)
-        if neighbor in damaged_traces or (neighbor in traces and (traces[neighbor] in (TraceEnum.DOWN_RIGHT, TraceEnum.UP_RIGHT, TraceEnum.LEFT_RIGHT))):
+        neighbor = position - 1j
+        if neighbor in traces and (
+            traces[neighbor]
+            in (TraceEnum.DOWN_RIGHT, TraceEnum.UP_RIGHT, TraceEnum.LEFT_RIGHT)
+        ):
             # "LEFT"
-            valid_traces.intersection(TraceEnum.LEFT_RIGHT, TraceEnum.DOWN_LEFT, TraceEnum.UP_LEFT)
-            available_neighbors.append(neighbor)
+            forced_neighbors |= NeighborEnum.LEFT
 
-        neighbor = (row+1, column)
-        if neighbor in damaged_traces or (neighbor in traces and (traces[neighbor] in (TraceEnum.UP_LEFT, TraceEnum.UP_RIGHT, TraceEnum.UP_DOWN))):
+        neighbor = position + 1
+        if neighbor in traces and (
+            traces[neighbor]
+            in (TraceEnum.UP_LEFT, TraceEnum.UP_RIGHT, TraceEnum.UP_DOWN)
+        ):
             # "DOWN"
-            valid_traces.intersection(TraceEnum.DOWN_LEFT, TraceEnum.DOWN_RIGHT, TraceEnum.UP_DOWN)
-            available_neighbors.append(neighbor)
+            forced_neighbors |= NeighborEnum.DOWN
 
-        neighbor = (row-1, column)
-        if neighbor in damaged_traces or (neighbor in traces and (traces[neighbor] in (TraceEnum.DOWN_LEFT, TraceEnum.DOWN_RIGHT, TraceEnum.UP_DOWN))):
+        neighbor = position - 1
+        if neighbor in traces and (
+            traces[neighbor]
+            in (TraceEnum.DOWN_LEFT, TraceEnum.DOWN_RIGHT, TraceEnum.UP_DOWN)
+        ):
             # "UP"
-            valid_traces.intersection(TraceEnum.UP_DOWN, TraceEnum.UP_LEFT, TraceEnum.UP_RIGHT)
-            available_neighbors.append(neighbor)
+            forced_neighbors |= NeighborEnum.UP
 
-        if len(available_neighbors) == 2:
-            changes += 1
+        if forced_neighbors in map_traces:
+            done_changes = True
             damaged_traces.remove(position)
-            print(position, valid_traces)
-            traces[position] = list(valid_traces)[0]
-            traces_to_print.append(position)
+            traces[position] = map_traces[forced_neighbors]
+            continue
 
-print(set(traces_to_print))
-print(len(traces_to_print))
+        valid_neighbors = forced_neighbors
+        neighbor = position + 1j
+        if neighbor in damaged_traces:
+            # "RIGHT"
+            valid_neighbors |= NeighborEnum.RIGHT
+
+        neighbor = position - 1j
+        if neighbor in damaged_traces:
+            # "LEFT"
+            valid_neighbors |= NeighborEnum.LEFT
+
+        neighbor = position + 1
+        if neighbor in damaged_traces:
+            # "DOWN"
+            valid_neighbors |= NeighborEnum.DOWN
+
+        neighbor = position - 1
+        if neighbor in damaged_traces:
+            # "UP"
+            valid_neighbors |= NeighborEnum.UP
+
+        if valid_neighbors in map_traces:
+            done_changes = True
+            damaged_traces.remove(position)
+            traces[position] = map_traces[valid_neighbors]
+
+print(
+    sum(
+        [
+            position_factor(position) * trace_price[trace]
+            for position, trace in traces.items()
+        ]
+    )
+)
+
+N = int((len(damaged_traces) + len(traces) + len(obstructions)) ** 0.5)
+with open("output.txt", "w") as f:
+    for row in range(N):
+        line = ""
+        for column in range(N):
+            if complex(row, column) in obstructions:
+                line += "#"
+            elif complex(row, column) in traces:
+                line += traces[complex(row, column)]
+            else:
+                line += "."
+        f.write(line + "\n")
